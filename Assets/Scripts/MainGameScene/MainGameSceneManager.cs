@@ -103,28 +103,33 @@ public class MainGameSceneManager : MonoBehaviour
     void Start()
     {
         // フローチャート[ゲーム開始]に相当
+        Debug.Log(">>> ゲームシーケンス開始 <<<");
         StartCoroutine(GameStartSequence());
     }
     
     IEnumerator GameStartSequence()
     {
         // フローチャート[ゲーム全体の初期設定]
+        Debug.Log("[Setup] ゲーム全体の初期設定を開始");
         SetupGame();
 
         // フローチャート[導入演出]
+        Debug.Log("[Intro] 導入演出1を開始");
         yield return StartCoroutine(IntroductionSequence());
 
         // フローチャート[名前入力]
+        Debug.Log("[Input] 名前入力を待機");
         yield return StartCoroutine(WaitForNameInput());
 
         // フローチャート[導入演出2]
+        Debug.Log("[Intro] 導入演出2を開始");
         yield return StartCoroutine(IntroductionSequence2());
-        
-        // ★修正: フローチャート[初回ターン決定]
+
         DetermineFirstTurn();
 
         // フローチャート[第1ラウンド開始]
         currentState = GameState.Playing;
+        Debug.Log("[Game State] -> Playing");
         StartNewRound();
     }
     #endregion
@@ -136,6 +141,7 @@ public class MainGameSceneManager : MonoBehaviour
         currentRound = 0;
         playerVictoryPoints = 0;
         opponentVictoryPoints = 0;
+        Debug.Log($"[Setup] ラウンドと勝利ポイントを初期化しました: Round={currentRound}, PlayerVP={playerVictoryPoints}, OpponentVP={opponentVictoryPoints}");
     }
     #endregion
 
@@ -143,6 +149,7 @@ public class MainGameSceneManager : MonoBehaviour
     IEnumerator IntroductionSequence()
     {
         currentState = GameState.Introduction;
+        Debug.Log("[Game State] -> Introduction");
         viewpointController.SetControlEnabled(false);
         introductionText.gameObject.SetActive(true);
         introductionText.text = "テキスト１";
@@ -166,11 +173,19 @@ public class MainGameSceneManager : MonoBehaviour
         if (playerNameDisplayText != null) playerNameDisplayText.text = playerName;
         if (playerNameUIObject != null) playerNameUIObject.SetActive(true);
         nameInputUIObject.SetActive(false);
+        Debug.Log($"[Input] プレイヤー名が '{playerName}' に決定されました。");
     }
 
     public void OnConfirmNameButtonClicked()
     {
-        if (nameInputField.text.Length > 0) isNameConfirmed = true;
+        if (nameInputField.text.Length > 0)
+        {
+            isNameConfirmed = true;
+        }
+        else
+        {
+            Debug.LogWarning("[Input] 名前が入力されていません。");
+        }
     }
     
     IEnumerator IntroductionSequence2()
@@ -186,7 +201,7 @@ public class MainGameSceneManager : MonoBehaviour
     void DetermineFirstTurn()
     {
         isPlayerTurn = (GameManager.Instance.CurrentGameMode == GameManager.GameMode.PvP) ? (Random.Range(0, 2) == 0) : true;
-        Debug.Log(isPlayerTurn ? "プレイヤーの先攻です" : "相手の先攻です");
+        Debug.Log(isPlayerTurn ? "[Turn] プレイヤーの先攻です" : "[Turn] 相手の先攻です");
     }
     #endregion
 
@@ -197,7 +212,6 @@ public class MainGameSceneManager : MonoBehaviour
         currentRound++;
         Debug.Log($"--- ラウンド {currentRound} 開始 ---");
         
-        // ★修正: 最初のターンはDetermineFirstTurnの結果を維持し、2ラウンド目以降は必ずプレイヤーから開始
         if (currentRound > 1)
         {
             isPlayerTurn = true;
@@ -214,7 +228,9 @@ public class MainGameSceneManager : MonoBehaviour
         opponentMana = 0;
         UpdateLifeUI();
         
-        DistributeMagicTools();
+        // ★修正点: isSupplementをfalseにして呼び出す
+        DistributeMagicTools(false); 
+        
         DealMagicStones(currentRound, false);
 
         if (hintUIObject != null) hintUIObject.SetActive(false);
@@ -229,30 +245,39 @@ public class MainGameSceneManager : MonoBehaviour
 
     void StartTurn()
     {
-        string turnMessage = isPlayerTurn && !string.IsNullOrEmpty(playerName) ? $"{playerName}のターン" : (isPlayerTurn ? "プレイヤーのターン" : "相手のターン");
-        Debug.Log(turnMessage);
-        viewpointController.SetControlEnabled(true);
-        IsStoneSelectionLocked = false;
         if (isPlayerTurn && isPlayerTurnSkipped)
         {
-            Debug.Log("バインドの効果であなたのターンはスキップされます。");
-            isPlayerTurnSkipped = false;
-            SwitchTurn();
+            Debug.Log("[Effect] バインドの効果であなたのターンはスキップされます。");
+            isPlayerTurnSkipped = false; // スキップフラグをリセット
+            SwitchTurn(); // 即座にターンを相手に戻す
+            return; // この関数の以降の処理は行わない
         }
-        else if (!isPlayerTurn && isOpponentTurnSkipped)
+    
+        if (!isPlayerTurn && isOpponentTurnSkipped)
         {
-            Debug.Log("バインドの効果で相手のターンはスキップされます。");
-            isOpponentTurnSkipped = false;
-            SwitchTurn();
+            Debug.Log("[Effect] バインドの効果で相手のターンはスキップされます。");
+            isOpponentTurnSkipped = false; // スキップフラグをリセット
+            SwitchTurn(); // 即座にターンをプレイヤーに戻す
+            return; // この関数の以降の処理は行わない
         }
-        else if (!isPlayerTurn)
+    
+        // --- スキップが発生しなかった場合、通常のターン処理を開始する ---
+        string turnMessage = isPlayerTurn && !string.IsNullOrEmpty(playerName) ? $"{playerName}のターン" : (isPlayerTurn ? "プレイヤーのターン" : "相手のターン");
+        Debug.Log($"--- {turnMessage} ---");
+        viewpointController.SetControlEnabled(true);
+        IsStoneSelectionLocked = false;
+        Debug.Log("[Action] 魔石選択ロックを解除しました。");
+
+        if (!isPlayerTurn)
         {
+            Debug.Log("[AI] 相手のターンシーケンスを開始します。");
             opponentTurnCoroutine = StartCoroutine(OpponentTurnSequence());
         }
     }
 
     void SwitchTurn()
     {
+        Debug.Log(">>> ターンを切り替えます <<<");
         if (opponentTurnCoroutine != null)
         {
             StopCoroutine(opponentTurnCoroutine);
@@ -260,7 +285,9 @@ public class MainGameSceneManager : MonoBehaviour
         }
         if (spawnedStones.Count == 0)
         {
-            Debug.Log("魔石がなくなりました。再配布します。");
+            Debug.Log("[System] 魔石がなくなりました。再配布します。");
+            // ★修正点: isSupplementをtrueにして呼び出す
+            DistributeMagicTools(true); 
             DealMagicStones(currentRound, true);
         }
         isPlayerTurn = !isPlayerTurn;
@@ -269,7 +296,7 @@ public class MainGameSceneManager : MonoBehaviour
     #endregion
 
     #region /// 4. プレイヤー入力とインタラクション ///
-    
+
     void Update()
     {
         if (currentState == GameState.Introduction || IsStoneSelectionLocked || !isPlayerTurn)
@@ -323,53 +350,123 @@ public class MainGameSceneManager : MonoBehaviour
 
     public void OnStoneSelected(MagicStone selectedStone)
     {
+        if (selectedStone == null) return;
+        Debug.Log($"[Action] 魔石が選択されました。効果: {selectedStone.isHit}");
+
         if (isStealingTool)
         {
-            Debug.Log("魔石を選択したため、スティールをキャンセルしました。");
+            Debug.Log("[Action] 魔石を選択したため、スティールをキャンセルしました。");
             isStealingTool = false;
         }
-        if (selectedStone == null) return;
+        
         currentlySelectedStone = selectedStone;
         IsStoneSelectionLocked = true;
-        if (isPlayerTurn) targetSelectionUIObject.SetActive(true);
+
+        if (isPlayerTurn)
+        {
+            targetSelectionUIObject.SetActive(true);
+        }
     }
 
     public void OnToolSelected(MagicToolController selectedTool)
     {
-        if (selectedTool == null || !isPlayerTurn || IsStoneSelectionLocked) return;
+        // ▼▼▼ ここからが修正箇所です ▼▼▼
+
+        if (selectedTool == null || !isPlayerTurn) return;
+
+        // --- スティール効果で【相手の魔道具を選択する】フェーズ ---
         if (isStealingTool)
         {
-            if (opponentTools.Contains(selectedTool.toolData))
+            // 相手の魔道具でなければ反応しない
+            if (!opponentTools.Contains(selectedTool.toolData))
             {
-                ApplyToolEffect(selectedTool.toolData, true);
-                opponentTools.Remove(selectedTool.toolData);
-                spawnedTools.Remove(selectedTool.gameObject);
-                Destroy(selectedTool.gameObject);
-                isStealingTool = false;
-                IsStoneSelectionLocked = false;
+                Debug.Log("[Action] スティール対象ではありません。相手の魔道具を選択してください。");
+                return;
             }
+
+            Debug.Log($"[Action] 相手の魔道具 '{selectedTool.toolData.name}' を選択しました。");
+        
+            // 盗んだ魔道具の効果をプレイヤーが使用する
+            ApplyToolEffect(selectedTool.toolData, true);
+
+            // 盗まれた相手の魔道具を消去
+            opponentTools.Remove(selectedTool.toolData);
+            spawnedTools.Remove(selectedTool.gameObject);
+            Destroy(selectedTool.gameObject);
+
+            MagicTool toolToRemove = playerTools.FirstOrDefault(t => t.type == MagicTool.ToolType.Steal);
+            if (toolToRemove != null)
+            {
+                GameObject toolObjectToDestroy = null;
+                // spawnedToolsリストから対応するゲームオブジェクトを探す
+                foreach (var go in spawnedTools)
+                {
+                    var controller = go.GetComponent<MagicToolController>();
+                    if (controller != null && controller.toolData == toolToRemove)
+                    {
+                        toolObjectToDestroy = go;
+                        break;
+                    }
+                }
+
+                if (toolObjectToDestroy != null)
+                {
+                    playerTools.Remove(toolToRemove);
+                    spawnedTools.Remove(toolObjectToDestroy);
+                    Destroy(toolObjectToDestroy);
+                    Debug.Log("[Effect] 使用した「スティール」を消費しました。");
+                }
+            }
+            // ▲▲▲ ここまでが修正箇所です ▲▲▲
+
+            // スティール状態を解除し、ロックも解除
+            isStealingTool = false;
+            IsStoneSelectionLocked = false;
+            Debug.Log($"[Effect] スティール成功。'{selectedTool.toolData.name}' を奪って使用しました。");
             return;
         }
+
+        // --- 通常時に【自分の魔道具を使用する】フェーズ ---
+        if (IsStoneSelectionLocked) return;
+    
+        // 自分の魔道具でなければ反応しない
         if (!playerTools.Contains(selectedTool.toolData)) return;
-        IsStoneSelectionLocked = true;
+
+        Debug.Log($"[Action] 魔道具 '{selectedTool.toolData.name}' が選択されました。");
+        IsStoneSelectionLocked = true; // 他の行動を一旦ロック
+
+        // 選択した魔道具の効果を発動
         ApplyToolEffect(selectedTool.toolData, true);
-        if (!isStealingTool)
+
+        // --- 使用した魔道具の後処理 ---
+        if (selectedTool.toolData.type == MagicTool.ToolType.Steal)
         {
+            // ★スティールの場合：魔道具を消さずに、ロックを解除して相手の選択を待つ
+            IsStoneSelectionLocked = false;
+            Debug.Log("[Action] 魔道具選択ロックを解除しました。(スティール対象選択)");
+        }
+        else
+        {
+            // ★スティール以外の場合：使用した魔道具を消去し、ロックを解除する
             playerTools.Remove(selectedTool.toolData);
             spawnedTools.Remove(selectedTool.gameObject);
             Destroy(selectedTool.gameObject);
             IsStoneSelectionLocked = false;
+            Debug.Log($"[Effect] 魔道具 '{selectedTool.toolData.name}' を使用しました。");
         }
+        // ▲▲▲ ここまでが修正箇所です ▲▲▲
     }
     
     public void OnSelectTarget_Self()
     {
+        Debug.Log("[Action] 使用先として「自分」が選択されました。");
         ApplyMagicStoneEffect(true);
         targetSelectionUIObject.SetActive(false);
     }
 
     public void OnSelectTarget_Opponent()
     {
+        Debug.Log("[Action] 使用先として「相手」が選択されました。");
         ApplyMagicStoneEffect(false);
         targetSelectionUIObject.SetActive(false);
     }
@@ -438,51 +535,80 @@ public class MainGameSceneManager : MonoBehaviour
             }
             spawnedStones.Add(newStone);
         }
-        Debug.Log($"魔石を配布しました。合計:{totalCount}個 (当たり:{hitCount}, 外れ:{totalCount - hitCount})");
+        Debug.Log($"[System] 魔石を配布しました。合計:{totalCount}個 (当たり:{hitCount}, 外れ:{totalCount - hitCount})");
     }
 
-    private void DistributeMagicTools()
+    private void DistributeMagicTools(bool isSupplement)
     {
-        foreach (var toolObj in spawnedTools) { Destroy(toolObj); }
-        spawnedTools.Clear();
-        playerTools.Clear();
-        opponentTools.Clear();
-        
-        int toolCount = (currentRound >= 2) ? 2 : 0;
-        if (toolCount == 0) return;
-
-        List<MagicTool.ToolType> allToolTypes = System.Enum.GetValues(typeof(MagicTool.ToolType)).Cast<MagicTool.ToolType>().ToList();
-        
-        for (int i = 0; i < toolCount; i++)
+        // --- ① 古い魔道具オブジェクトをすべてシーンから削除 ---
+        foreach (var toolObj in spawnedTools)
         {
-            if (i < toolSpawnPoints.Count)
+            if (toolObj != null) Destroy(toolObj);
+        }
+        spawnedTools.Clear();
+
+        // --- ② ラウンド切り替え時（補充でない）場合のみ、データリストをリセット ---
+        if (!isSupplement)
+        {
+            playerTools.Clear();
+            opponentTools.Clear();
+            Debug.Log("[System] ラウンド切り替えのため、魔道具データをリセットしました。");
+        }
+
+        int maxSlots = 5;
+        List<MagicTool.ToolType> allToolTypes = System.Enum.GetValues(typeof(MagicTool.ToolType)).Cast<MagicTool.ToolType>().ToList();
+
+        // --- ③ 配布/補充する基準数を決定 ---
+        int baseToolCountForRound = 0;
+        if (currentRound == 2) { baseToolCountForRound = 2; }
+        else if (currentRound >= 3) { baseToolCountForRound = 3; }
+
+        // --- ④ プレイヤーの魔道具を補充/配布 ---
+        int playerInitialCount = playerTools.Count;
+        int playerToolsToAdd = isSupplement ? baseToolCountForRound : baseToolCountForRound - playerInitialCount;
+        
+        for (int i = 0; i < playerToolsToAdd; i++)
+        {
+            if (playerTools.Count >= maxSlots) break;
+            MagicTool pNewTool = new MagicTool { type = allToolTypes[Random.Range(0, allToolTypes.Count)] };
+            pNewTool.name = pNewTool.type.ToString();
+            playerTools.Add(pNewTool);
+        }
+
+        // --- ⑤ 相手の魔道具を補充/配布 ---
+        int opponentInitialCount = opponentTools.Count;
+        int opponentToolsToAdd = isSupplement ? baseToolCountForRound : baseToolCountForRound - opponentInitialCount;
+
+        for (int i = 0; i < opponentToolsToAdd; i++)
+        {
+            if (opponentTools.Count >= maxSlots) break;
+            MagicTool oNewTool = new MagicTool { type = allToolTypes[Random.Range(0, allToolTypes.Count)] };
+            oNewTool.name = oNewTool.type.ToString();
+            opponentTools.Add(oNewTool);
+        }
+
+        // --- ⑥ データに基づいて、すべての魔道具オブジェクトをスロットに再配置 ---
+        for (int i = 0; i < playerTools.Count; i++)
+        {
+            if(i < toolSpawnPoints.Count)
             {
                 Transform slot = toolSpawnPoints[i];
                 GameObject pToolObj = Instantiate(magicToolPrefab, slot.position, slot.rotation, slot);
-                MagicToolController pToolController = pToolObj.GetComponent<MagicToolController>();
-                MagicTool pNewTool = new MagicTool { type = allToolTypes[Random.Range(0, allToolTypes.Count)] };
-                pNewTool.name = pNewTool.type.ToString();
-                pToolController.toolData = pNewTool;
-                playerTools.Add(pNewTool);
+                pToolObj.GetComponent<MagicToolController>().toolData = playerTools[i];
                 spawnedTools.Add(pToolObj);
             }
         }
-        
-        for (int i = 0; i < toolCount; i++)
+        for (int i = 0; i < opponentTools.Count; i++)
         {
-            if (i < opponentToolSpawnPoints.Count)
+            if(i < opponentToolSpawnPoints.Count)
             {
                 Transform slot = opponentToolSpawnPoints[i];
                 GameObject oToolObj = Instantiate(magicToolPrefab, slot.position, slot.rotation, slot);
-                MagicToolController oToolController = oToolObj.GetComponent<MagicToolController>();
-                MagicTool oNewTool = new MagicTool { type = allToolTypes[Random.Range(0, allToolTypes.Count)] };
-                oNewTool.name = oNewTool.type.ToString();
-                oToolController.toolData = oNewTool;
-                opponentTools.Add(oNewTool);
+                oToolObj.GetComponent<MagicToolController>().toolData = opponentTools[i];
                 spawnedTools.Add(oToolObj);
             }
         }
-        Debug.Log($"魔道具を配布しました。プレイヤー: {playerTools.Count}個, 相手: {opponentTools.Count}個");
+        Debug.Log($"[System] 魔道具を配布/補充しました。プレイヤー: {playerTools.Count}個, 相手: {opponentTools.Count}個");
     }
     #endregion
 
@@ -495,16 +621,17 @@ public class MainGameSceneManager : MonoBehaviour
         bool wasHit = currentlySelectedStone.isHit;
         bool attackerIsPlayer = isPlayerTurn;
         string attackerName = attackerIsPlayer && !string.IsNullOrEmpty(playerName) ? playerName : "相手";
-        string targetName = targetIsPlayer && !string.IsNullOrEmpty(playerName) ? playerName : "相手";
+        string targetName = targetIsPlayer ? (playerName ?? "プレイヤー") : "相手";
+        Debug.Log($"[Effect] {attackerName}が{targetName}に魔石を使用。結果: {(wasHit ? "当たり" : "外れ")}");
         
         int damageAmount = 1;
-        if (attackerIsPlayer && isPlayerDamageBoosted && !targetIsPlayer) { damageAmount++; isPlayerDamageBoosted = false; }
-        else if (!attackerIsPlayer && isOpponentDamageBoosted && targetIsPlayer) { damageAmount++; isOpponentDamageBoosted = false; }
+        if (attackerIsPlayer && isPlayerDamageBoosted && !targetIsPlayer) { damageAmount++; isPlayerDamageBoosted = false; Debug.Log("[Effect] プレイヤーのブースト効果！ダメージ+1"); }
+        else if (!attackerIsPlayer && isOpponentDamageBoosted && targetIsPlayer) { damageAmount++; isOpponentDamageBoosted = false; Debug.Log("[Effect] 相手のブースト効果！ダメージ+1"); }
 
         int manaAmount = 1;
         bool isBoostedAttack = false;
-        if (attackerIsPlayer && isPlayerAttackBoosted && !targetIsPlayer) { isBoostedAttack = true; damageAmount *= 2; }
-        else if (!attackerIsPlayer && isOpponentAttackBoosted && targetIsPlayer) { isBoostedAttack = true; damageAmount *= 2; }
+        if (attackerIsPlayer && isPlayerAttackBoosted && !targetIsPlayer) { isBoostedAttack = true; damageAmount *= 2; Debug.Log("[Effect] プレイヤーの強化魔法！ダメージ2倍"); }
+        else if (!attackerIsPlayer && isOpponentAttackBoosted && targetIsPlayer) { isBoostedAttack = true; damageAmount *= 2; Debug.Log("[Effect] 相手の強化魔法！ダメージ2倍"); }
         
         if (wasHit)
         {
@@ -514,12 +641,21 @@ public class MainGameSceneManager : MonoBehaviour
             }
             else
             {
-                if (targetIsPlayer) { playerMana++; } else { opponentMana++; }
+                // mana rule is ignored, assuming ApplyToTarget for simplicity in logging
+                if (targetIsPlayer)
+                {
+                    playerMana++;
+                }
+                else
+                {
+                    opponentMana++;
+                }
             }
         }
         else
         {
             if (targetIsPlayer) { playerLife -= damageAmount; } else { opponentLife -= damageAmount; }
+             Debug.Log($"[Effect] {targetName}は{damageAmount}ダメージを受けた！");
             if (isBoostedAttack)
             {
                 if (attackerIsPlayer) { playerMana = 0; } else { opponentMana = 0; }
@@ -532,8 +668,10 @@ public class MainGameSceneManager : MonoBehaviour
         {
             if (attackerIsPlayer) { isPlayerAttackBoosted = false; } else { isOpponentAttackBoosted = false; }
         }
-        if (playerMana >= GetManaCap()) { isPlayerAttackBoosted = true; }
-        if (opponentMana >= GetManaCap()) { isOpponentAttackBoosted = true; }
+        if (playerMana >= GetManaCap()) { isPlayerAttackBoosted = true; Debug.Log("[Status] プレイヤーのマナが最大に！次の攻撃は強化されます。"); }
+        if (opponentMana >= GetManaCap()) { isOpponentAttackBoosted = true; Debug.Log("[Status] 相手のマナが最大に！次の攻撃は強化されます。"); }
+
+        Debug.Log($"[Status] 結果 -> Player: Life={playerLife}, Mana={playerMana} | Opponent: Life={opponentLife}, Mana={opponentMana}");
 
         spawnedStones.Remove(currentlySelectedStone.gameObject);
         Destroy(currentlySelectedStone.gameObject);
@@ -542,14 +680,36 @@ public class MainGameSceneManager : MonoBehaviour
         
         if (playerLife <= 0 || opponentLife <= 0)
         {
+            Debug.Log("[System] ライフが0になりました。ラウンド終了シーケンスへ。");
             StartCoroutine(EndRoundSequence());
             return;
         }
         
+        bool grantExtraTurn = false;
+        // ルール：使用者と使用先が一致しているか判定
+        if (attackerIsPlayer && targetIsPlayer) // プレイヤーが自分を対象にした場合
+        {
+            grantExtraTurn = true;
+        }
+        else if (!attackerIsPlayer && !targetIsPlayer) // 相手が自分(相手)を対象にした場合
+        {
+            grantExtraTurn = true;
+        }
+
+        // 上記の条件が満たされ、かつ魔石が「当たり」だった場合のみ追加ターン
         if ((attackerIsPlayer == targetIsPlayer) && wasHit)
         {
-            if (spawnedStones.Count == 0) DealMagicStones(currentRound, true);
-            if (attackerIsPlayer) IsStoneSelectionLocked = false;
+            Debug.Log("[Effect] 使用者と使用先が一致したため、追加ターン！");
+            if (spawnedStones.Count == 0)
+            {
+                // ★修正点: isSupplementをtrueにして呼び出す
+                DistributeMagicTools(true); 
+                DealMagicStones(currentRound, true);
+            }
+            if (attackerIsPlayer)
+            {
+                IsStoneSelectionLocked = false;
+            }
         }
         else
         {
@@ -559,7 +719,8 @@ public class MainGameSceneManager : MonoBehaviour
 
     private void ApplyToolEffect(MagicTool tool, bool isUsedByPlayer)
     {
-        Debug.Log($"【効果発動: {tool.name}】");
+        string userName = isUsedByPlayer ? (playerName ?? "プレイヤー") : "相手";
+        Debug.Log($"[Effect] {userName}が魔道具【{tool.name}】を使用！");
         switch (tool.type)
         {
             case MagicTool.ToolType.Bind:
@@ -570,17 +731,20 @@ public class MainGameSceneManager : MonoBehaviour
                 {
                     GameObject stoneToDestroy = spawnedStones[Random.Range(0, spawnedStones.Count)];
                     spawnedStones.Remove(stoneToDestroy); Destroy(stoneToDestroy);
+                    Debug.Log("[Effect] 場の魔石を1つ消し去った。");
                 }
                 break;
             case MagicTool.ToolType.Heal:
                 if (isUsedByPlayer) playerLife = Mathf.Min(playerLife + 1, playerNextRoundMaxLife);
                 else opponentLife = Mathf.Min(opponentLife + 1, opponentNextRoundMaxLife);
                 UpdateLifeUI();
+                Debug.Log($"[Effect] ライフが1回復した。現在ライフ -> Player:{playerLife}, Opponent:{opponentLife}");
                 break;
             case MagicTool.ToolType.Steal:
                 if (isUsedByPlayer && opponentTools.Count > 0)
                 {
                     isStealingTool = true;
+                    Debug.Log("[Action] スティール発動。相手の魔道具を選択してください。");
                 }
                 else
                 {
@@ -621,6 +785,7 @@ public class MainGameSceneManager : MonoBehaviour
                 }
                 if (toolToUse != null)
                 {
+                    Debug.Log($"[AI] 相手が魔道具を使用: {toolToUse.name}");
                     UseOpponentTool(toolToUse);
                     yield return new WaitForSeconds(2.0f);
                 }
@@ -632,22 +797,26 @@ public class MainGameSceneManager : MonoBehaviour
                 if (isOpponentTargetLockedToPlayer)
                 {
                     targetIsPlayerForAI = true; isOpponentTargetLockedToPlayer = false;
+                    Debug.Log("[AI] チャームの効果で、対象はプレイヤーに固定されます。");
                 }
                 else if (isOpponentTargetLockedToSelf)
                 {
                     targetIsPlayerForAI = false; isOpponentTargetLockedToSelf = false;
+                    Debug.Log("[AI] エゴの効果で、対象は自分自身に固定されます。");
                 }
                 else
                 {
                     bool allAreHits = spawnedStones.All(s => s.GetComponent<MagicStone>().isHit);
                     bool allAreMisses = spawnedStones.All(s => !s.GetComponent<MagicStone>().isHit);
-                    if (allAreHits) targetIsPlayerForAI = false;
-                    else if (allAreMisses) targetIsPlayerForAI = true;
-                    else targetIsPlayerForAI = (Random.Range(0, 2) == 0);
+                    if (allAreHits) { targetIsPlayerForAI = false; Debug.Log("[AI Logic] 全て当たりなので自分に使用します。"); }
+                    else if (allAreMisses) { targetIsPlayerForAI = true; Debug.Log("[AI Logic] 全て外れなので相手に使用します。");}
+                    else { targetIsPlayerForAI = (Random.Range(0, 2) == 0); Debug.Log($"[AI Logic] ランダムで使用先を決定。対象は {(targetIsPlayerForAI ? "プレイヤー" : "自分")}");}
                 }
                 MagicStone selectedStoneByAI = spawnedStones[Random.Range(0, spawnedStones.Count)].GetComponent<MagicStone>();
                 currentlySelectedStone = selectedStoneByAI;
+                Debug.Log($"[AI] 魔石を選択しました。効果: {selectedStoneByAI.isHit}");
                 yield return new WaitForSeconds(1.0f);
+                Debug.Log($"[AI] 使用先を選択しました: {(targetIsPlayerForAI ? "プレイヤー" : "自分")}");
                 yield return new WaitForSeconds(1.0f);
                 ApplyMagicStoneEffect(targetIsPlayerForAI);
             }
@@ -700,32 +869,40 @@ public class MainGameSceneManager : MonoBehaviour
     {
         IsStoneSelectionLocked = true;
         viewpointController.SetControlEnabled(false);
+        Debug.Log($"--- ラウンド {currentRound} 終了 ---");
         yield return new WaitForSeconds(2.0f);
         if (playerLife > 0)
         {
             playerVictoryPoints++;
+            Debug.Log($"[Result] プレイヤーがラウンド勝利。勝利ポイント: {playerVictoryPoints}");
         }
         else
         {
             opponentVictoryPoints++;
+            Debug.Log($"[Result] 相手がラウンド勝利。勝利ポイント: {opponentVictoryPoints}");
         }
         AssignRoundRewards();
+
         if (CheckForGameOver())
         {
+            Debug.Log("[System] ゲーム終了条件を満たしました。");
             bool playerWonGame = (GameManager.Instance.CurrentGameMode == GameManager.GameMode.PvE) ? 
                                  (playerVictoryPoints >= 3) : 
                                  (currentRound >= 3 && playerLife > 0);
             if (playerWonGame)
             {
+                Debug.Log("ゲーム勝利！リザルトシーンへ。");
                 SceneManager.LoadScene("ResultScene");
             }
             else
             {
+                Debug.Log("ゲーム敗北...終了シーンへ。");
                 SceneManager.LoadScene("ExitScene");
             }
         }
         else
         {
+            Debug.Log("[System] 次のラウンドへ進みます。");
             yield return new WaitForSeconds(1.0f);
             StartNewRound();
         }
@@ -752,6 +929,9 @@ public class MainGameSceneManager : MonoBehaviour
         int loserHintCount = (currentRound == 1) ? 2 : 3;
         playerHints.Clear();
         opponentHints.Clear();
+
+        Debug.Log($"[Reward] ラウンド報酬を割り当てます。勝者: {(playerIsWinner ? playerName : "相手")}");
+
         if (playerIsWinner)
         {
             playerNextRoundMaxLife++;
@@ -764,6 +944,8 @@ public class MainGameSceneManager : MonoBehaviour
             for (int i = 0; i < loserHintCount; i++) playerHints.Add(GenerateSingleHint(i + 1));
             for (int i = 0; i < winnerHintCount; i++) opponentHints.Add(GenerateSingleHint(i + 1));
         }
+        Debug.Log($"[Reward] 次のラウンドの最大ライフ -> Player: {playerNextRoundMaxLife}, Opponent: {opponentNextRoundMaxLife}");
+        Debug.Log($"[Reward] 次のラウンドのヒント数 -> Player: {playerHints.Count}, Opponent: {opponentHints.Count}");
     }
 
     private Hint GenerateSingleHint(int hintOrder)
